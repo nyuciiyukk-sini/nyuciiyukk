@@ -24,6 +24,43 @@
       </a>
     </div>
 
+    <!-- ================= FORM & LIST BANNER PROMO ALA TIX ID ================= -->
+    <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-200 space-y-5">
+      <h2 class="text-lg font-bold text-slate-800 border-b pb-2 flex items-center gap-2">
+        <i class="fa-solid fa-images text-amber-500"></i> Kelola Banner Promo Geser (Ala TIX ID)
+      </h2>
+
+      <form id="formAdminPromo" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Judul Promo Singkat *</label>
+            <input type="text" id="promo-judul" placeholder="Contoh: Diskon 20% Cuci Kilat!" required class="w-full border border-slate-200 p-2.5 rounded-xl text-xs outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Label Badge *</label>
+            <input type="text" id="promo-badge" placeholder="Contoh: PROMO KAMPUS" required class="w-full border border-slate-200 p-2.5 rounded-xl text-xs outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Link Tujuan Saat Diklik (Opsional)</label>
+            <input type="url" id="promo-link" placeholder="https://wa.me/628..." class="w-full border border-slate-200 p-2.5 rounded-xl text-xs outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Gambar Banner (Disarankan 16:9 Landscape) *</label>
+            <input type="file" id="promo-fotoFile" accept="image/*" required class="w-full border border-slate-200 p-2 rounded-xl bg-slate-50 text-xs" />
+          </div>
+        </div>
+        <button type="submit" id="btnPromoSubmit" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold py-2.5 rounded-xl shadow transition text-xs flex items-center justify-center gap-2">
+          <i class="fa-solid fa-plus"></i> Tambah Banner Promo
+        </button>
+      </form>
+
+      <div id="adminPromoList" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <div class="text-center py-4 text-slate-400 text-xs col-span-full">Memuat daftar banner...</div>
+      </div>
+    </div>
+
     <!-- FORM INPUT LAUNDRY BARU -->
     <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-200">
       <h2 class="text-lg font-bold mb-4 text-slate-800 border-b pb-2 flex items-center gap-2">
@@ -129,9 +166,10 @@
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
     const laundryCol = collection(db, "laundry_mitra");
+    const promoCol = collection(db, "promo_banner");
 
     // Kompres gambar otomatis agar muat di Firestore (< 1MB)
-    function compressImage(file) {
+    function compressImage(file, maxWidth = 600) {
       return new Promise((resolve) => {
         const reader = new FileReader();
         reader.readAsDataURL(file);
@@ -140,19 +178,80 @@
           img.src = event.target.result;
           img.onload = () => {
             const canvas = document.createElement("canvas");
-            const maxWidth = 600;
             const scaleSize = maxWidth / img.width;
             canvas.width = maxWidth;
             canvas.height = img.height * scaleSize;
             const ctx = canvas.getContext("2d");
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL("image/jpeg", 0.7));
+            resolve(canvas.toDataURL("image/jpeg", 0.72));
           };
         };
       });
     }
 
-    // Real-time listener membaca data dari Firebase
+    // ---- BANNER PROMO ----
+    const qPromo = query(promoCol, orderBy("createdAt", "desc"));
+    onSnapshot(qPromo, (snapshot) => {
+      const container = document.getElementById("adminPromoList");
+      if (snapshot.docs.length === 0) {
+        container.innerHTML = `<div class="text-center py-4 text-slate-400 italic text-xs col-span-full">Belum ada banner promo kustom (saat ini tampil banner bawaan di web utama).</div>`;
+        return;
+      }
+      container.innerHTML = snapshot.docs.map(docItem => {
+        const p = docItem.data();
+        return `
+          <div class="flex items-center justify-between border border-slate-200 p-3 rounded-xl bg-slate-50 gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <img src="${p.foto}" class="w-20 h-12 object-cover rounded-lg border flex-shrink-0">
+              <div class="min-w-0">
+                <span class="bg-amber-100 text-amber-800 text-[9px] font-bold px-2 py-0.5 rounded uppercase">${p.badge || "PROMO"}</span>
+                <p class="font-bold text-xs text-slate-800 truncate mt-0.5">${p.judul}</p>
+              </div>
+            </div>
+            <button onclick="deletePromo('${docItem.id}', '${(p.judul || "").replace(/'/g, "\\'")}')" class="bg-red-500 hover:bg-red-600 text-white px-2.5 py-1.5 rounded-lg text-xs flex-shrink-0">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+        `;
+      }).join("");
+    });
+
+    document.getElementById("formAdminPromo").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnPromoSubmit");
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Mengunggah Banner...`;
+      try {
+        const file = document.getElementById("promo-fotoFile").files[0];
+        const compressedFoto = await compressImage(file, 800);
+        await addDoc(promoCol, {
+          judul: document.getElementById("promo-judul").value,
+          badge: document.getElementById("promo-badge").value,
+          link: document.getElementById("promo-link").value || "#",
+          foto: compressedFoto,
+          createdAt: Date.now()
+        });
+        alert("✅ Banner promo berhasil ditambahkan!");
+        document.getElementById("formAdminPromo").reset();
+      } catch (err) {
+        alert("❌ Error: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-plus"></i> Tambah Banner Promo`;
+      }
+    });
+
+    window.deletePromo = async function(id, judul) {
+      if (confirm(`Hapus banner promo "${judul}"?`)) {
+        try {
+          await deleteDoc(doc(db, "promo_banner", id));
+        } catch (err) {
+          alert("Gagal menghapus: " + err.message);
+        }
+      }
+    };
+
+    // ---- DATA LAUNDRY ----
     const q = query(laundryCol, orderBy("createdAt", "desc"));
     onSnapshot(q, (snapshot) => {
       const container = document.getElementById("adminLaundryList");
@@ -191,7 +290,6 @@
       alert("Gagal memuat database! Pastikan Firestore Database sudah dibuat dalam mode 'Test Mode' di Firebase Console.");
     });
 
-    // Submit form ke Firebase
     document.getElementById("formAdminLaundry").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = document.getElementById("btnSubmit");
@@ -200,7 +298,7 @@
 
       try {
         const file = document.getElementById("adm-fotoFile").files[0];
-        const compressedFoto = await compressImage(file);
+        const compressedFoto = await compressImage(file, 600);
         const hargaRaw = document.getElementById("adm-harga").value;
 
         await addDoc(laundryCol, {
@@ -229,7 +327,6 @@
       }
     });
 
-    // Hapus data dari Firebase
     window.deleteLaundry = async function(id, nama) {
       if (confirm(`Yakin ingin menghapus "${nama}" dari Cloud?`)) {
         try {
@@ -243,4 +340,3 @@
   </script>
 </body>
 </html>
- 
